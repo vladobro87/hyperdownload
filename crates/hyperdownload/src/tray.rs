@@ -28,6 +28,8 @@ struct Status {
     paused: bool,
     slow: bool,
     busy: bool,
+    /// Something "Resume all" can give work to: paused downloads, or finished torrents whose seeding ended.
+    can_resume: bool,
 }
 
 #[derive(Default)]
@@ -36,6 +38,8 @@ pub struct Progress {
     total: u128,
     active: bool,
     paused: bool,
+    /// Finished torrents that are not seeding (paused by their limits, or by the user).
+    stopped: u32,
 }
 
 impl Progress {
@@ -46,10 +50,18 @@ impl Progress {
         self.paused |= paused;
     }
 
+    pub fn note_stopped(&mut self) {
+        self.stopped += 1;
+    }
+
     fn status(&self, slow: bool) -> Status {
+        let paused = self.paused && !self.active;
         Status {
             percent: (self.total != 0).then(|| (100 * self.done / self.total) as u8),
-            paused: self.paused && !self.active, slow, busy: self.active,
+            paused,
+            slow,
+            busy: self.active,
+            can_resume: paused || self.stopped > 0,
         }
     }
 
@@ -210,7 +222,9 @@ fn menu(hwnd: HWND) {
         let _ = AppendMenuW(menu, MF_STRING, 1, w!("Open hyperdownload"));
         let _ = AppendMenuW(menu, MF_STRING, 2, w!("Add from clipboard"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-        if s.paused {
+        // (Resume all while nothing runs but there is something to resume: paused downloads,
+        // or finished torrents whose seeding ended; while anything runs, Pause all stays.)
+        if !s.busy && s.can_resume {
             let _ = AppendMenuW(menu, MF_STRING, 4, w!("Resume all"));
         } else {
             let _ = AppendMenuW(menu, if s.busy { MF_STRING } else { MF_GRAYED }, 3, w!("Pause all"));
@@ -266,5 +280,18 @@ mod tests {
         let s = p.status(true);
         assert_eq!(s.percent, Some(25));
         assert!(s.busy && s.slow && !s.paused);
+    }
+
+    #[test]
+    fn stopped_torrents_give_resume_all_something_to_do() {
+        let mut p = Progress::default();
+        p.note_stopped();
+        let s = p.status(false);
+        assert!(s.can_resume && !s.busy && !s.paused, "nothing runs: the menu offers Resume all");
+        let mut q = Progress::default();
+        q.add(false, 50, 100);
+        q.note_stopped();
+        let s = q.status(false);
+        assert!(s.busy && s.can_resume, "while a download runs, Pause all stays on the menu");
     }
 }

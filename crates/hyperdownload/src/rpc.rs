@@ -526,7 +526,9 @@ pub async fn pause_all(hub: &Arc<Hub>, pause: bool) {
         let method = if pause && ((row["status"] == "active" && row["hdSeeding"] != true)
             || row["hdQueuePosition"].is_number()) {
             "aria2.pause"
-        } else if !pause && row["status"] == "paused" {
+        } else if !pause && (row["status"] == "paused"
+            // (a finished torrent reads as complete; unpausing it gives its seeding a fresh turn)
+            || (row["status"] == "complete" && row["hdKind"] == "torrent")) {
             "aria2.unpause"
         } else { continue };
         if let Err((_, e)) = call_method(hub, method, &[row["gid"].clone()]).await { eprintln!("{e}"); }

@@ -244,6 +244,9 @@ pub fn spawn(hub: std::sync::Arc<crate::hub::Hub>) {
                 let stats = h.stats();
                 if tray && !stats.finished && stats.error.is_none() {
                     progress.add(h.is_paused(), stats.progress_bytes, stats.total_bytes);
+                } else if tray && stats.finished && stats.error.is_none() && h.is_paused() {
+                    // (a finished torrent whose seeding ended: Resume all gives it a fresh turn)
+                    progress.note_stopped();
                 }
                 // A restored torrent may already be complete when its initial check ends.
                 if h.is_checking() { observe(gid, State::Checking, true); continue; }
