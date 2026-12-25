@@ -1,0 +1,37 @@
+name: hd-test build
+
+# A test build of a patched tree: pushing a tag like hd-test-1 builds hyperdownload and
+# hyperdownload-window for x64, zips them with the licences, and publishes them as a
+# prerelease on the fork. (The official release.yml stays for v* tags.)
+
+on:
+  push:
+    tags: ["hd-test-*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: x86_64-pc-windows-msvc
+      - name: Build
+        run: cargo build --release -p hyperdownload -p hd-window --target x86_64-pc-windows-msvc
+      - name: Zip and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $t = '${{ github.ref_name }}'
+          New-Item -ItemType Directory pack | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/hyperdownload.exe, LICENSE, README.md pack
+          Copy-Item target/x86_64-pc-windows-msvc/release/hyperdownload-window.exe pack
+          Copy-Item vendor/librqbit/LICENSE pack/LICENSE-librqbit
+          $zip = "hd-$t.zip"
+          Compress-Archive -Path pack/* -DestinationPath $zip
+          gh release create $t $zip --prerelease --title "test build $t" --notes "Patched test build, not an official release."
