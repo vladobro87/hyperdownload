@@ -42,6 +42,19 @@ fn resolve(places: &Places, watch: Watch) -> Result<Option<Launch>, String> {
     let number = file.to_string();
     let name = row["files"].as_array().and_then(|a| a.iter().find(|f| f["index"] == number))
         .and_then(|f| f["path"].as_str()).and_then(|s| s.rsplit(['/', '\\']).next()).ok_or("This file is unavailable.")?;
+    // A finished file plays in the system's default player, straight from disk:
+    // no built-in window and no 127.0.0.1 stream between the player and the file.
+    if let Some(entry) = row["files"].as_array().and_then(|a| a.iter().find(|f| f["index"] == number)) {
+        let len: u64 = entry["length"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let done: u64 = entry["completedLength"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0);
+        if len > 0 && done >= len {
+            let mut path = PathBuf::from(row["dir"].as_str().unwrap_or_default());
+            for part in entry["path"].as_str().unwrap_or_default().split(['/', '\\']) {
+                if !part.is_empty() { path.push(part); }
+            }
+            if path.is_file() && open_with_default(&path) { return Ok(None); }
+        }
+    }
     let title = format!("{name} · hyperdownload");
     let key = format!("player.{hash}.{file}");
     let inbox = places.data.join(format!("{key}.subtitle"));
@@ -55,6 +68,19 @@ fn resolve(places: &Places, watch: Watch) -> Result<Option<Launch>, String> {
 
 fn error(message: &str) {
     crate::launch_error(&format!("Could not open the player. {message}"));
+}
+
+fn open_with_default(path: &PathBuf) -> bool {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(hwnd: *mut std::ffi::c_void, verb: *const u16, file: *const u16,
+                         params: *const u16, directory: *const u16, show: i32) -> isize;
+    }
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let file: Vec<u16> = path.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+    // Anything above 32 is a handle or an app code; below that is an error.
+    unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(),
+                           std::ptr::null(), std::ptr::null(), 1) > 32 }
 }
 
 fn awake(playing: bool) {

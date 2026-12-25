@@ -438,8 +438,13 @@ impl Downloads {
         if row.choice {
             self.show_sheet(row.name.clone(), Some(row.gid.clone()), window, cx);
         } else if row.group() == Filter::Finished && !row.deleted {
-            // (a finished download opens its folder with the file in it; the Watch button still plays it)
-            self.open(ix, true, cx);
+            // A finished video torrent plays in the system's default player; everything
+            // else opens its folder with the file in it. The Watch button plays it too.
+            if row.torrent && row.kind == Filter::Videos && row.main_file.is_some() {
+                self.watch(row.gid.clone(), row.main_file.unwrap(), cx);
+            } else {
+                self.open(ix, true, cx);
+            }
         } else if let Some(file) = row.main_file {
             self.watch(row.gid.clone(), file, cx);
         } else {
