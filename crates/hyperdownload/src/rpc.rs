@@ -102,6 +102,7 @@ const METHODS: &[&str] = &[
     "hd.disk",
     "hd.choose",
     "hd.streamUrl",
+    "hd.removeWithData",
 ];
 
 fn param_gid(params: &[Value], i: usize) -> Result<u64, Fail> {
@@ -283,22 +284,24 @@ async fn call_method(hub: &Arc<Hub>, method: &str, params: &[Value]) -> Result<V
             }
             Ok(json!(gid_text(gid)))
         }
-        "aria2.remove" | "aria2.forceRemove" => {
+        "aria2.remove" | "aria2.forceRemove" | "hd.removeWithData" => {
             let gid = param_gid(params, 0)?;
             hub.dequeue(hub.canonical(gid), true);
             // (removing a seeding torrent ends its seeding, and its limits go with it)
             if let Some(hash) = torrent_hash(hub, gid) {
                 hub.seeding.forget(&hash);
             }
+            // (hd.removeWithData takes the downloaded files off the disk along with the torrent)
+            let delete_files = method == "hd.removeWithData";
             match hub::named(gid) {
                 // (an HTTP download's unfinished file goes; a finished file stays, as in aria2)
                 Named::Http(g) => hub.http(g).ok_or_else(|| bad("no such download"))?.cancel(),
                 Named::Torrent(id) => {
-                    hub.torrent.remove(id, false).await.map_err(|e| bad(e.to_string()))?;
+                    hub.torrent.remove(id, delete_files).await.map_err(|e| bad(e.to_string()))?;
                 }
                 Named::Adding(key) => match hub.torrent.resolved(key) {
                     Some(id) => {
-                        hub.torrent.remove(id, false).await.map_err(|e| bad(e.to_string()))?;
+                        hub.torrent.remove(id, delete_files).await.map_err(|e| bad(e.to_string()))?;
                     }
                     None => hub.torrent.dismiss_pending(key),
                 },

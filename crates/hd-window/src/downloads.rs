@@ -7,7 +7,7 @@ use gpui::*;
 use rf_ui::dialog::{Colors, Dialog, Form};
 use rf_ui::input::{InputEvent, InputState};
 use rf_ui::scrollbar::ScrollbarMode;
-use rf_ui::v_flex;
+use rf_ui::{h_flex, v_flex};
 
 use crate::client::{Client, Places};
 use crate::launch::Page;
@@ -339,7 +339,10 @@ impl Downloads {
         }
         let form = Confirmation {
             focus: cx.focus_handle().tab_stop(true), owner: cx.weak_entity(), subject, explanation,
-            jobs: rows.iter().map(|r| (r.remove(), r.gid.clone())).collect(),
+            jobs: rows.iter().map(|r| (r.remove(), r.gid.clone(), r.torrent)).collect(),
+            // (the cleanup button promises the files stay; everywhere else the choice is offered)
+            show_toggle: !matches!(scope, Remove::Finished) && rows.iter().any(|r| r.torrent),
+            delete_data: false,
         };
         let owner = cx.weak_entity();
         self.dialog = Some(Dialog::open(form, "Remove from list?", "Cancel", "Remove", ScrollbarMode::Hover,
@@ -504,7 +507,9 @@ struct Confirmation {
     owner: WeakEntity<Downloads>,
     subject: String,
     explanation: String,
-    jobs: Jobs,
+    jobs: Vec<(&'static str, String, bool)>,
+    delete_data: bool,
+    show_toggle: bool,
 }
 
 impl Focusable for Confirmation {
@@ -516,7 +521,17 @@ impl Form for Confirmation {
         let p = self.owner.upgrade().expect("the dialog belongs to the window").read(cx).look.palette;
         let body = v_flex().gap(rf_ui::tokens::space::SM)
             .child(div().id("subject").track_focus(&self.focus).child(self.subject.clone()))
-            .child(div().text_color(p.secondary).child(self.explanation.clone()));
+            .child(div().text_color(p.secondary).child(self.explanation.clone()))
+            .when(self.show_toggle, |body| body.child(
+                h_flex().id("delete-data").gap(rf_ui::tokens::space::SM).cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.form.delete_data = !this.form.delete_data;
+                        cx.notify();
+                    }))
+                    .child(div().text_color(if self.delete_data { p.danger } else { p.secondary })
+                        .child(if self.delete_data { "☑" } else { "☐" }))
+                    .child(div().text_color(if self.delete_data { p.danger } else { p.text })
+                        .child("Also delete the downloaded files from disk"))));
         (body, Colors {
             card: p.card, text: p.text, border: p.border, danger: p.danger,
             normal: [p.card, p.card.blend(p.hover), p.card.blend(p.pressed)],
@@ -529,6 +544,11 @@ impl Form for Confirmation {
     }
 
     fn submit(&self, cx: &mut App) -> std::result::Result<(), &'static str> {
-        self.owner.update(cx, |v, cx| v.change(self.jobs.clone(), cx)).map_err(|_| "The window closed.")
+        // (a checked torrent leaves the list and its files together)
+        let jobs: Jobs = self.jobs.iter().map(|(method, gid, torrent)| {
+            if self.delete_data && *torrent { ("hd.removeWithData", gid.clone()) }
+            else { (*method, gid.clone()) }
+        }).collect();
+        self.owner.update(cx, |v, cx| v.change(jobs, cx)).map_err(|_| "The window closed.")
     }
 }
