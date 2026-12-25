@@ -229,7 +229,10 @@ impl Downloads {
                 })));
         }
         if let Some((word, _)) = r.toggle() {
-            let glyph = match r.state { Filter::Paused | Filter::Queued => I::Play, Filter::Seeding => I::Square, _ => I::Pause };
+            let glyph = match r.state {
+                Filter::Paused | Filter::Queued => I::Play, Filter::Seeding => I::Square,
+                Filter::Finished => I::Upload, _ => I::Pause,
+            };
             let gid = r.gid.clone();
             actions = actions.child(button(word, format!("{word} · Space"), p).size(rems(1.875))
                 .child(Icon::new(glyph).size(icon::MD).text_color(p.secondary))

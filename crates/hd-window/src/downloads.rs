@@ -437,10 +437,11 @@ impl Downloads {
         let row = &self.state.rows[i];
         if row.choice {
             self.show_sheet(row.name.clone(), Some(row.gid.clone()), window, cx);
+        } else if row.group() == Filter::Finished && !row.deleted {
+            // (a finished download opens its folder with the file in it; the Watch button still plays it)
+            self.open(ix, true, cx);
         } else if let Some(file) = row.main_file {
             self.watch(row.gid.clone(), file, cx);
-        } else if row.group() == Filter::Finished && !row.deleted {
-            self.open(ix, false, cx);
         } else {
             self.show_detail(cx);
             self.focus_detail(window, cx);

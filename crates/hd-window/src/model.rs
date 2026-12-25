@@ -224,6 +224,8 @@ impl Row {
             Seeding => Some(("Stop sharing", "aria2.pause")),
             Paused => Some(("Resume", "aria2.unpause")),
             Queued if self.position.is_some() => Some(("Start now", "aria2.forceStart")),
+            // (a torrent whose download is done can be shared again: unpause gives it a fresh turn)
+            Finished if self.torrent => Some(("Share", "aria2.unpause")),
             _ => None,
         }
     }
@@ -395,6 +397,18 @@ mod tests {
         assert_eq!(r.bar, Bar::None);
         assert_eq!(r.toggle().unwrap().0, "Stop sharing");
         assert_eq!(r.remove(), "aria2.remove");
+    }
+
+    #[test]
+    fn a_finished_torrent_gets_a_share_button_and_a_finished_file_does_not() {
+        let t = Row::parse(&json!({"gid":"x", "status":"complete", "totalLength":"140",
+            "completedLength":"140", "uploadLength":"140", "hdKind":"torrent"})).unwrap();
+        assert_eq!(t.state, Finished);
+        assert_eq!(t.toggle().unwrap(), ("Share", "aria2.unpause"));
+        let h = Row::parse(&json!({"gid":"y", "status":"complete", "totalLength":"100",
+            "completedLength":"100", "files":[{"path":"a.zip"}]})).unwrap();
+        assert_eq!(h.state, Finished);
+        assert!(h.toggle().is_none());
     }
 
     #[test]
