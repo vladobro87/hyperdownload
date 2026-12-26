@@ -519,10 +519,11 @@ impl Focusable for Confirmation {
 impl Form for Confirmation {
     fn body(&self, _: &Window, cx: &mut Context<Dialog<Self>>) -> (Div, Colors) {
         let p = self.owner.upgrade().expect("the dialog belongs to the window").read(cx).look.palette;
-        let body = v_flex().gap(rf_ui::tokens::space::SM)
+        let mut body = v_flex().gap(rf_ui::tokens::space::SM)
             .child(div().id("subject").track_focus(&self.focus).child(self.subject.clone()))
-            .child(div().text_color(p.secondary).child(self.explanation.clone()))
-            .when(self.show_toggle, |body| body.child(
+            .child(div().text_color(p.secondary).child(self.explanation.clone()));
+        if self.show_toggle {
+            body = body.child(
                 h_flex().id("delete-data").gap(rf_ui::tokens::space::SM).cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.form.delete_data = !this.form.delete_data;
@@ -531,7 +532,8 @@ impl Form for Confirmation {
                     .child(div().text_color(if self.delete_data { p.danger } else { p.secondary })
                         .child(if self.delete_data { "☑" } else { "☐" }))
                     .child(div().text_color(if self.delete_data { p.danger } else { p.text })
-                        .child("Also delete the downloaded files from disk"))));
+                        .child("Also delete the downloaded files from disk")));
+        }
         (body, Colors {
             card: p.card, text: p.text, border: p.border, danger: p.danger,
             normal: [p.card, p.card.blend(p.hover), p.card.blend(p.pressed)],
